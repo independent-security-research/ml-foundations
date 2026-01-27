@@ -1,8 +1,11 @@
+import csv
 import torch
 import random
 import torch.nn as nn
 import torch.optim as optim
 import matplotlib.pyplot as plt
+from pathlib import Path
+from datetime import datetime
 from torch.utils.data import DataLoader
 from torchvision import datasets, transforms
 from torchvision.transforms.functional import to_pil_image
@@ -21,6 +24,7 @@ transform = transforms.Compose([
     transforms.ToTensor()
 ])
 
+# Prepare training data
 train_dataset = datasets.MNIST(
     root="D:/datasets",
     train=True,
@@ -28,7 +32,16 @@ train_dataset = datasets.MNIST(
     transform=transform
 )
 
+#prepare testing data
+test_dataset = datasets.MNIST(
+    root="D:/datasets",
+    train=False,
+    download=True,
+    transform=transform
+)
+
 trainer_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
+test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
 
 
 # Baseline model
@@ -57,6 +70,59 @@ criterion = nn.CrossEntropyLoss()
 optimizer = optim.Adam(model.parameters(), lr=1e-3)
 
 
+
+def evaluate_accuracy(model, dataloader, device):
+    model.eval()
+    correct = 0
+    total = 0
+
+    with torch.no_grad():
+        for x_batch, y_batch in dataloader:
+            x_batch = x_batch.to(device)
+            y_batch = y_batch.to(device)
+
+            outputs = model(x_batch)
+            predictions = outputs.argmax(dim=1)
+
+            correct += (predictions == y_batch).sum().item()
+            total += y_batch.size(0)
+
+    accuracy = correct / total
+    return accuracy
+
+
+
+def log_training(batch_size, num_epochs, test_accuracy):
+    log_path = Path("experiments.csv")
+    file_exists = log_path.exists()
+
+    with open(log_path, "a", newline="") as f:
+        writer = csv.writer(f)
+
+        # Write headers only once
+        if not file_exists:
+            writer.writerow([
+                "timestamp",
+                "model",
+                "hidden_dim",
+                "learning_rate",
+                "batch_size",
+                "epochs",
+                "test_accuracy"
+            ])
+
+        writer.writerow([
+            datetime.now().isoformat(),
+            "BaselineMLP",
+            128,
+            1e-3,
+            batch_size,
+            num_epochs,
+            f"{test_accuracy * 100}"
+        ])
+
+
+
 # Training loop
 def train_one_epoch(model, dataloader, optimizer, criterion):
     model.train()
@@ -74,17 +140,23 @@ def train_one_epoch(model, dataloader, optimizer, criterion):
 
         total_loss += loss.item()
 
-    return total_loss / len(dataloader)
+    # Evaluate loss and accuracy per training epoch
+    test_accuracy = evaluate_accuracy(model, test_loader, device)
+    lost_per_epoch = total_loss / len(dataloader)
+
+    return lost_per_epoch, test_accuracy
 
 
 # Run training
 num_epochs = 10
-
-
+final_accuracy = 0.0
 for epoch in range(num_epochs):
-    loss = train_one_epoch(model, trainer_loader, optimizer, criterion)
-    print(f"Epoch [{epoch+1}/{num_epochs}] - Loss: {loss:4f}")
+    loss, accuracy = train_one_epoch(model, trainer_loader, optimizer, criterion)
+    print(f"Epoch [{epoch+1}/{num_epochs}] - Loss: {loss:4f} - Accuracy:  {accuracy * 100:.2f}%")
+    final_accuracy = accuracy
 
+
+log_training(batch_size, num_epochs, final_accuracy)
 
 # evaluating data
 
