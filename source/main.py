@@ -6,6 +6,8 @@ import torch.optim as optim
 import matplotlib.pyplot as plt
 from pathlib import Path
 from datetime import datetime
+from models.cnn import SimpleCNN
+from models.mlp import BaseLineMLP
 from torch.utils.data import DataLoader
 from torchvision import datasets, transforms
 from torchvision.transforms.functional import to_pil_image
@@ -13,6 +15,8 @@ from torchvision.transforms.functional import to_pil_image
 
 # Device setup
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+USE_CNN = True
 
 # MNIST constants
 input_dim = 28 * 28
@@ -44,25 +48,18 @@ trainer_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
 test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
 
 
-# Baseline model
-class BaseLineMLP(nn.Module):
-    def __init__(self, input_dim, hidden_dim, num_classes):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Flatten(),
-            nn.Linear(input_dim, hidden_dim),
-            nn.ReLU(),
-            nn.Linear(hidden_dim, num_classes)
-        )
+if USE_CNN:
+    model = SimpleCNN(num_classes=num_classes).to(device)
+    model_name = "SimpleCNN"
+    hidden_dim = 0
+else:
+    model = BaseLineMLP(input_dim=input_dim,
+                        hidden_dim=128,
+                        num_classes=num_classes
+                    ).to(device)
+    model_name = "BaselineMLP"
+    hidden_dim = 128
 
-    def forward(self, x):
-        return self.net(x)
-    
-
-model = BaseLineMLP(input_dim=input_dim,
-                    hidden_dim=128,
-                    num_classes=num_classes
-                ).to(device)
 
 
 # Loss and optimizer
@@ -92,7 +89,7 @@ def evaluate_accuracy(model, dataloader, device):
 
 
 
-def log_training(batch_size, num_epochs, test_accuracy):
+def log_training(model_name, hidden_dim, batch_size, num_epochs, test_accuracy):
     log_path = Path("experiments.csv")
     file_exists = log_path.exists()
 
@@ -113,12 +110,12 @@ def log_training(batch_size, num_epochs, test_accuracy):
 
         writer.writerow([
             datetime.now().isoformat(),
-            "BaselineMLP",
-            128,
+            model_name,
+            hidden_dim,
             1e-3,
             batch_size,
             num_epochs,
-            f"{test_accuracy * 100}"
+            f"{test_accuracy * 100:.2f}"
         ])
 
 
@@ -156,7 +153,7 @@ for epoch in range(num_epochs):
     final_accuracy = accuracy
 
 
-log_training(batch_size, num_epochs, final_accuracy)
+log_training(model_name, hidden_dim, batch_size, num_epochs, final_accuracy)
 
 # evaluating data
 
