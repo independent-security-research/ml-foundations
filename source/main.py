@@ -4,6 +4,7 @@ import random
 import torch.nn as nn
 import torch.optim as optim
 import matplotlib.pyplot as plt
+from PIL import Image
 from pathlib import Path
 from datetime import datetime
 from models.cnn import SimpleCNN
@@ -18,6 +19,10 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 USE_CNN = True
 
+# Extract custom data
+image_dir = Path("D:/test_data")
+image_paths = list(image_dir.glob("*"))
+
 # MNIST constants
 input_dim = 28 * 28
 num_classes = 10
@@ -25,6 +30,13 @@ batch_size = 64
 
 # Dataset
 transform = transforms.Compose([
+    transforms.ToTensor()
+])
+
+# Transform custom data
+inference_transform = transforms.Compose([
+    transforms.Grayscale(num_output_channels=1),
+    transforms.Resize((28, 28)),
     transforms.ToTensor()
 ])
 
@@ -89,7 +101,7 @@ def evaluate_accuracy(model, dataloader, device):
 
 
 
-def log_training(model_name, hidden_dim, batch_size, num_epochs, test_accuracy):
+def log_training(model_name, hidden_dim, batch_size, num_epochs, test_accuracy, training_accuracy):
     log_path = Path("experiments.csv")
     file_exists = log_path.exists()
 
@@ -105,7 +117,8 @@ def log_training(model_name, hidden_dim, batch_size, num_epochs, test_accuracy):
                 "learning_rate",
                 "batch_size",
                 "epochs",
-                "test_accuracy"
+                "test_accuracy",
+                "training_accuracy"
             ])
 
         writer.writerow([
@@ -115,7 +128,8 @@ def log_training(model_name, hidden_dim, batch_size, num_epochs, test_accuracy):
             1e-3,
             batch_size,
             num_epochs,
-            f"{test_accuracy * 100:.2f}"
+            f"{test_accuracy * 100:.2f}",
+            f"{training_accuracy * 100:.2f}"
         ])
 
 
@@ -139,24 +153,25 @@ def train_one_epoch(model, dataloader, optimizer, criterion):
 
     # Evaluate loss and accuracy per training epoch
     test_accuracy = evaluate_accuracy(model, test_loader, device)
+    training_accuracy = evaluate_accuracy(model, trainer_loader, device)
     lost_per_epoch = total_loss / len(dataloader)
 
-    return lost_per_epoch, test_accuracy
+    return lost_per_epoch, test_accuracy, training_accuracy
 
 
 # Run training
 num_epochs = 10
 final_accuracy = 0.0
 for epoch in range(num_epochs):
-    loss, accuracy = train_one_epoch(model, trainer_loader, optimizer, criterion)
-    print(f"Epoch [{epoch+1}/{num_epochs}] - Loss: {loss:4f} - Accuracy:  {accuracy * 100:.2f}%")
-    final_accuracy = accuracy
+    loss, test_accuracy, train_accuracy = train_one_epoch(model, trainer_loader, optimizer, criterion)
+    print(f"Epoch [{epoch+1}/{num_epochs}] - Loss: {loss:4f} - Training Accuracy: {train_accuracy * 100:.2f}% - Test Accuracy:  {test_accuracy * 100:.2f}%")
+    f_test_accuracy = test_accuracy
+    f_training_acc = train_accuracy
 
 
-log_training(model_name, hidden_dim, batch_size, num_epochs, final_accuracy)
+log_training(model_name, hidden_dim, batch_size, num_epochs, f_test_accuracy, f_training_acc)
 
 # evaluating data
-
 print("\n=== Interactive MNIST Classification ===")
 print("Press ENTER to classify a new image")
 print("Type 'x' and press ENTER to exit")
@@ -170,17 +185,18 @@ while True:
         print("Exiting training model.")
         break
 
-    idx = random.randint(0, len(train_dataset) - 1)
-    image, label = train_dataset[idx]
+    image_path = random.choice(image_paths)
+    image = Image.open(image_path)
+
+    image_tensor = inference_transform(image).to(device)
 
     with torch.no_grad():
-        image = image.to(device)
-        output = model(image.unsqueeze(0))
+        output = model(image_tensor.unsqueeze(0))
         prediction = output.argmax(dim=1).item()
 
     # Display image selected from dataset.
-    plt.imshow(image.cpu().squeeze(0), cmap="gray")
-    plt.title(f"True label: {label} | Predicted: {prediction}")
+    plt.imshow(image_tensor.cpu().squeeze(0), cmap="gray")
+    plt.title(f"True label: {image_path} | Predicted: {prediction}")
     plt.axis("off")
     plt.show()
     plt.close()
